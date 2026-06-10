@@ -7,15 +7,34 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { API } from "@/api"
+import { NgrokImage } from "@/components/NgrokImage"
+
+const NGROK_BASE = "https://generous-awake-serval.ngrok-free.app/api"
+
+
+// ── Helper: konversi URL storage ke proxy endpoint ─────────────────────────────
+function toProxyUrl(raw) {
+  if (!raw) return null
+
+  if (raw.startsWith("http")) {
+    const match = raw.match(/\/storage\/(.+)/)
+    return match ? `${NGROK_BASE}/file/${match[1]}` : raw
+  }
+
+  return `${NGROK_BASE}/file/${raw.replace(/^\//, "")}`
+}
 
 const fetcher = (url) =>
-  fetch(url, { credentials: "include" }).then((r) => r.json())
+  fetch(url, {
+    credentials: "include",
+    headers: { "ngrok-skip-browser-warning": "true" },
+  }).then((r) => r.json())
 
 const STATUS_TABS = [
-  { value: "all",      label: "Semua"    },
-  { value: "PENDING",  label: "Menunggu" },
-  { value: "APPROVED", label: "Disetujui"},
-  { value: "REJECTED", label: "Ditolak" },
+  { value: "all",      label: "Semua"     },
+  { value: "PENDING",  label: "Menunggu"  },
+  { value: "APPROVED", label: "Disetujui" },
+  { value: "REJECTED", label: "Ditolak"   },
 ]
 
 function StatusBadge({ status }) {
@@ -130,21 +149,23 @@ export default function VerifikasiPage() {
 }
 
 function DetailModal({ item, onClose, onUpdated }) {
-  const [note, setNote]     = useState(item.rejection_note || "")
+  const [note, setNote]       = useState(item.rejection_note || "")
   const [loading, setLoading] = useState(null)
-  const [error, setError]   = useState("")
+  const [error, setError]     = useState("")
 
   const nama  = item.mitra?.name || `${item.mitra?.first_name || ""} ${item.mitra?.last_name || ""}`.trim() || "—"
   const email = item.mitra?.email || "—"
   const phone = item.mitra?.phone || item.mitra?.no_hp || "—"
+
+  // Konversi URL foto lewat proxy endpoint
+  const ktpUrl = toProxyUrl(item.foto_ktp)
+  const simUrl = toProxyUrl(item.foto_sim)
 
   async function updateStatus(status) {
     if (status === "REJECTED" && !note.trim()) {
       setError("Beri catatan alasan penolakan.")
       return
     }
-
-    // Guard: pastikan id ada sebelum fetch
     if (!item.id) {
       setError("ID verifikasi tidak valid, coba refresh halaman.")
       return
@@ -158,8 +179,11 @@ function DetailModal({ item, onClose, onUpdated }) {
 
       const res = await fetch(API.adminUpdateStatus(item.id), {
         method: "PUT",
-        credentials: "include",           // kirim cookie ke Next.js route handler
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
         body: JSON.stringify(body),
       })
 
@@ -196,41 +220,48 @@ function DetailModal({ item, onClose, onUpdated }) {
           </div>
 
           <dl className="flex flex-col gap-3 rounded-xl bg-secondary/50 p-4 text-sm">
-            <Row icon={Mail}     label="Email"          value={email} />
-            <Row icon={Phone}    label="Telepon"        value={phone} />
-            <Row icon={FileText} label="ID Verifikasi"  value={`#${item.id ?? "—"}`} />
-            <Row icon={Clock}    label="Diajukan"       value={item.created_at ? new Date(item.created_at).toLocaleString("id-ID") : "—"} />
+            <Row icon={Mail}     label="Email"         value={email} />
+            <Row icon={Phone}    label="Telepon"       value={phone} />
+            <Row icon={FileText} label="ID Verifikasi" value={`#${item.id ?? "—"}`} />
+            <Row icon={Clock}    label="Diajukan"      value={item.created_at ? new Date(item.created_at).toLocaleString("id-ID") : "—"} />
           </dl>
 
-          {(item.foto_ktp || item.foto_sim) && (
-            <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Dokumen</p>
-              <div className="flex gap-3">
-                {item.foto_ktp && (
-                  <div className="flex-1">
-                    <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Foto KTP</p>
-                    <a href={item.foto_ktp} target="_blank" rel="noopener noreferrer">
-                      <img src={item.foto_ktp} alt="Foto KTP" className="h-24 w-full rounded-xl border border-border object-cover transition hover:opacity-80" />
-                    </a>
-                  </div>
-                )}
-                {item.foto_sim && (
-                  <div className="flex-1">
-                    <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Foto SIM</p>
-                    <a href={item.foto_sim} target="_blank" rel="noopener noreferrer">
-                      <img src={item.foto_sim} alt="Foto SIM" className="h-24 w-full rounded-xl border border-border object-cover transition hover:opacity-80" />
-                    </a>
-                  </div>
-                )}
-                {!item.foto_ktp && !item.foto_sim && (
-                  <div className="flex items-center gap-2 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                    <Image className="size-4" />
-                    Dokumen belum tersedia
-                  </div>
-                )}
-              </div>
+          {/* Dokumen — pakai NgrokImage agar header ngrok ter-bypass otomatis */}
+          <div>
+            <p className="mb-2 text-sm font-medium text-foreground">Dokumen</p>
+            <div className="flex gap-3">
+              {ktpUrl ? (
+                <div className="flex-1">
+                  <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Foto KTP</p>
+                  <a href={ktpUrl} target="_blank" rel="noopener noreferrer">
+                    <NgrokImage
+                      src={ktpUrl}
+                      alt="Foto KTP"
+                      className="h-24 w-full rounded-xl border border-border object-cover transition hover:opacity-80"
+                    />
+                  </a>
+                </div>
+              ) : null}
+              {simUrl ? (
+                <div className="flex-1">
+                  <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Foto SIM</p>
+                  <a href={simUrl} target="_blank" rel="noopener noreferrer">
+                    <NgrokImage
+                      src={simUrl}
+                      alt="Foto SIM"
+                      className="h-24 w-full rounded-xl border border-border object-cover transition hover:opacity-80"
+                    />
+                  </a>
+                </div>
+              ) : null}
+              {!ktpUrl && !simUrl && (
+                <div className="flex items-center gap-2 rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                  <Image className="size-4" />
+                  Dokumen belum tersedia
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
           {item.status === "REJECTED" && item.rejection_note && (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">

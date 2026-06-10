@@ -19,19 +19,28 @@ export async function POST(request) {
   let backendRes
   try {
     backendRes = await fetch(
-      `${process.env.BACKEND_URL}/api/auth/admin/login`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      },
-    )
-  } catch {
-    return NextResponse.json(
-      { message: "Tidak dapat terhubung ke server." },
-      { status: 502 },
-    )
-  }
+  `${process.env.BACKEND_URL}/api/auth/admin/login`,
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
+    },
+    body: JSON.stringify({ email, password }),
+  },
+)
+
+ } catch (err) {
+  console.error("LOGIN ERROR:", err)
+
+  return NextResponse.json(
+    {
+      message: "Tidak dapat terhubung ke server.",
+      error: String(err),
+    },
+    { status: 502 },
+  )
+}
 
   const data = await backendRes.json().catch(() => ({}))
 
